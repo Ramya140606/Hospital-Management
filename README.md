@@ -6,7 +6,7 @@ The Hospital Management System is a web-based healthcare application developed t
 
 ✨ Features
 
-- 👨‍⚕️ View Doctor Availability
+- 👨‍⚕️ View Doctor Availability  
 - 📅 Online Appointment Booking
 - 🧾 Patient Record Management
 - 🔍 Symptom-Based Disease Prediction
