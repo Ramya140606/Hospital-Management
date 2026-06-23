@@ -1,0 +1,630 @@
+import { useState, useEffect, useRef } from "react";
+
+const COLORS = {
+  navy: "#0A1628",
+  navyLight: "#0F2040",
+  navyCard: "#132238",
+  teal: "#00D4C8",
+  tealDim: "#00A89E",
+  amber: "#F59E0B",
+  red: "#EF4444",
+  green: "#10B981",
+  slate: "#64748B",
+  slateLight: "#94A3B8",
+  white: "#F8FAFB",
+  whiteDim: "#CBD5E1",
+};
+
+// --- SYMPTOM CHECKER LOGIC ---
+const SYMPTOM_DB = [
+  { symptoms: ["fever", "cough", "body pain", "fatigue"], condition: "Viral Fever / Influenza", doctor: "General Physician", urgency: "moderate", advice: "Rest, hydration, antipyretics. Visit if fever > 3 days." },
+  { symptoms: ["chest pain", "shortness of breath", "sweating"], condition: "Possible Cardiac Event", doctor: "Cardiologist", urgency: "high", advice: "Seek immediate emergency care." },
+  { symptoms: ["headache", "nausea", "light sensitivity", "vomiting"], condition: "Migraine / Neurological", doctor: "Neurologist", urgency: "moderate", advice: "Rest in dark room. Consult if recurring." },
+  { symptoms: ["rash", "itching", "swelling", "hives"], condition: "Allergic Reaction", doctor: "Dermatologist / Allergist", urgency: "low", advice: "Antihistamines may help. Avoid known triggers." },
+  { symptoms: ["stomach pain", "diarrhea", "vomiting", "nausea"], condition: "Gastroenteritis", doctor: "Gastroenterologist", urgency: "low", advice: "ORS fluids, bland diet. See doctor if prolonged." },
+  { symptoms: ["joint pain", "stiffness", "swelling", "arthritis"], condition: "Arthritis / Joint Disorder", doctor: "Rheumatologist", urgency: "low", advice: "Rest, anti-inflammatory medication. Physiotherapy advised." },
+  { symptoms: ["fever", "sore throat", "tonsil", "difficulty swallowing"], condition: "Tonsillitis / Pharyngitis", doctor: "ENT Specialist", urgency: "low", advice: "Warm fluids, salt water gargle. Antibiotics if bacterial." },
+  { symptoms: ["cough", "wheezing", "difficulty breathing", "asthma"], condition: "Asthma / Respiratory Disorder", doctor: "Pulmonologist", urgency: "moderate", advice: "Use inhaler if available. Avoid triggers. Seek care." },
+];
+function analyzeSymptoms(input) {
+  const lower = input.toLowerCase();
+  const words = lower.split(/[\s,+\/]+/).filter(Boolean);
+  let best = null, bestScore = 0;
+  for (const entry of SYMPTOM_DB) {
+    const score = entry.symptoms.filter(s => words.some(w => s.includes(w) || w.includes(s))).length;
+    if (score > bestScore) { bestScore = score; best = entry; }
+  }
+  return bestScore >= 1 ? best : null;
+}
+
+// --- MOCK DATA ---
+const DOCTORS = [
+  { id: 1, name: "Dr. Priya Sharma", spec: "General Physician", available: true, slots: ["09:00", "10:30", "14:00", "16:30"], rating: 4.9, patients: 1240 },
+  { id: 2, name: "Dr. Arjun Mehta", spec: "Cardiologist", available: true, slots: ["11:00", "13:30", "15:00"], rating: 4.8, patients: 890 },
+  { id: 3, name: "Dr. Sneha Rao", spec: "Neurologist", available: false, slots: [], rating: 4.7, patients: 670 },
+  { id: 4, name: "Dr. Kiran Patel", spec: "Gastroenterologist", available: true, slots: ["09:30", "11:30", "14:30"], rating: 4.6, patients: 540 },
+  { id: 5, name: "Dr. Ananya Iyer", spec: "Dermatologist", available: true, slots: ["10:00", "12:00", "15:30"], rating: 4.9, patients: 780 },
+];
+const initAppointments = [
+  { id: 1, patient: "Rahul Kumar", doctor: "Dr. Priya Sharma", date: "2026-06-20", time: "09:00", status: "confirmed", reason: "Fever & Cough" },
+  { id: 2, patient: "Meera Nair", doctor: "Dr. Arjun Mehta", date: "2026-06-20", time: "11:00", status: "pending", reason: "Chest Checkup" },
+  { id: 3, patient: "Vikram Singh", doctor: "Dr. Kiran Patel", date: "2026-06-21", time: "14:30", status: "confirmed", reason: "Stomach Pain" },
+  { id: 4, patient: "Deepa Reddy", doctor: "Dr. Ananya Iyer", date: "2026-06-19", time: "10:00", status: "completed", reason: "Skin Rash" },
+];
+
+// --- ICONS (inline SVG) ---
+const Icon = ({ name, size = 18, color = "currentColor" }) => {
+  const paths = {
+    home: "M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z M9 22V12h6v10",
+    calendar: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z",
+    users: "M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2 M23 21v-2a4 4 0 00-3-3.87 M16 3.13a4 4 0 010 7.75",
+    stethoscope: "M4.5 12.5a8 8 0 0015 0M12 7v4M12 3a2 2 0 00-2 2v2a2 2 0 004 0V5a2 2 0 00-2-2z",
+    brain: "M9.5 2A2.5 2.5 0 007 4.5v0A2.5 2.5 0 004.5 7v0A4.5 4.5 0 009 11.5V14M14.5 2A2.5 2.5 0 0117 4.5v0A2.5 2.5 0 0119.5 7v0A4.5 4.5 0 0115 11.5V14M9 14h6M12 14v4",
+    bell: "M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 01-3.46 0",
+    chart: "M18 20V10M12 20V4M6 20v-6",
+    pill: "M10.5 6.5L17.5 13.5M8 9l7 7M4 16l4-4M16 4l4 4-8 8-4-4z",
+    check: "M20 6L9 17l-5-5",
+    x: "M18 6L6 18M6 6l12 12",
+    clock: "M12 2a10 10 0 100 20A10 10 0 0012 2zM12 6v6l4 2",
+    search: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z",
+    plus: "M12 5v14M5 12h14",
+    star: "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z",
+    activity: "M22 12h-4l-3 9L9 3l-3 9H2",
+    shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+    zap: "M13 2L3 14h9l-1 8 10-12h-9l1-8z",
+  };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {paths[name]?.split(" M").map((d, i) => <path key={i} d={(i === 0 ? "" : "M") + d} />)}
+    </svg>
+  );
+};
+const PulseDot = ({ color = COLORS.green, size = 8 }) => (
+  <span style={{ position: "relative", display: "inline-block", width: size, height: size }}>
+    <span style={{
+      position: "absolute", inset: 0, borderRadius: "50%", background: color, opacity: 0.4,
+      animation: "pulse-ring 1.5s ease-out infinite",
+    }} />
+    <span style={{ position: "absolute", inset: 2, borderRadius: "50%", background: color }} />
+  </span>
+);
+
+// --- STATUS BADGE ---
+const Badge = ({ status }) => {
+  const cfg = {
+    confirmed: { bg: "#10B98120", color: COLORS.green, label: "Confirmed" },
+    pending: { bg: "#F59E0B20", color: COLORS.amber, label: "Pending" },
+    completed: { bg: "#6366F120", color: "#818CF8", label: "Completed" },
+    cancelled: { bg: "#EF444420", color: COLORS.red, label: "Cancelled" },
+  }[status] || { bg: "#ffffff10", color: COLORS.slateLight, label: status };
+  return (
+    <span style={{ background: cfg.bg, color: cfg.color, borderRadius: 20, padding: "2px 10px", fontSize: 11, fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase" }}>
+      {cfg.label}
+    </span>
+  );
+};
+function OverviewView({ appointments, setView }) {
+  const stats = [
+    { label: "Total Patients", value: "4,821", icon: "users", color: COLORS.teal, delta: "+12% this month" },
+    { label: "Today's Appointments", value: "47", icon: "calendar", color: COLORS.amber, delta: "8 pending" },
+    { label: "Active Doctors", value: "23", icon: "stethoscope", color: "#818CF8", delta: "2 on leave" },
+    { label: "Avg. Wait Time", value: "14 min", icon: "clock", color: COLORS.green, delta: "↓ 3 min vs last week" },
+  ];
+  const [wsEvents, setWsEvents] = useState([
+    { id: 1, text: "Appointment #47 confirmed — Dr. Priya Sharma", time: "now", type: "confirm" },
+    { id: 2, text: "Dr. Arjun Mehta marked available", time: "2m ago", type: "update" },
+    { id: 3, text: "New patient registered: Aditya Roy", time: "5m ago", type: "new" },
+  ]);
+  useEffect(() => {
+    const msgs = [
+      { text: "Slot 11:00 booked — Dr. Sneha Rao", type: "confirm" },
+      { text: "Patient Leela S. checked in", type: "new" },
+      { text: "Dr. Kiran Patel updated availability", type: "update" },
+      { text: "Appointment rescheduled — Ravi M.", type: "update" },
+    ];
+    let i = 0;
+    const t = setInterval(() => {
+      setWsEvents(prev => [{ id: Date.now(), text: msgs[i % msgs.length].text, time: "just now", type: msgs[i % msgs.length].type }, ...prev.slice(0, 3)]);
+      i++;
+    }, 4000);
+    return () => clearInterval(t);
+  }, []);
+function OverviewView({ appointments, setView }) {
+  const stats = [
+    { label: "Total Patients", value: "4,821", icon: "users", color: COLORS.teal, delta: "+12% this month" },
+    { label: "Today's Appointments", value: "47", icon: "calendar", color: COLORS.amber, delta: "8 pending" },
+    { label: "Active Doctors", value: "23", icon: "stethoscope", color: "#818CF8", delta: "2 on leave" },
+    { label: "Avg. Wait Time", value: "14 min", icon: "clock", color: COLORS.green, delta: "↓ 3 min vs last week" },
+  ];
+  const [wsEvents, setWsEvents] = useState([
+    { id: 1, text: "Appointment #47 confirmed — Dr. Priya Sharma", time: "now", type: "confirm" },
+    { id: 2, text: "Dr. Arjun Mehta marked available", time: "2m ago", type: "update" },
+    { id: 3, text: "New patient registered: Aditya Roy", time: "5m ago", type: "new" },
+  ]);
+  useEffect(() => {
+    const msgs = [
+      { text: "Slot 11:00 booked — Dr. Sneha Rao", type: "confirm" },
+      { text: "Patient Leela S. checked in", type: "new" },
+      { text: "Dr. Kiran Patel updated availability", type: "update" },
+      { text: "Appointment rescheduled — Ravi M.", type: "update" },
+    ];
+    let i = 0;
+    const t = setInterval(() => {
+      setWsEvents(prev => [{ id: Date.now(), text: msgs[i % msgs.length].text, time: "just now", type: msgs[i % msgs.length].type }, ...prev.slice(0, 3)]);
+      i++;
+    }, 4000);
+    return () => clearInterval(t);
+  }, []);
+<div style={{ display: "grid", gridTemplateColumns: "1fr 340px", gap: 20 }}>
+        {/* Recent Appointments */}
+        <div style={{ background: COLORS.navyCard, border: `1px solid ${COLORS.navyLight}`, borderRadius: 14, padding: 20 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+            <span style={{ color: COLORS.white, fontWeight: 600, fontSize: 15 }}>Recent Appointments</span>
+            <button onClick={() => setView("appointments")} style={{ color: COLORS.teal, background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 500 }}>View all →</button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {appointments.slice(0, 4).map(a => (
+              <div key={a.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", background: COLORS.navyLight, borderRadius: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <div style={{ width: 36, height: 36, borderRadius: "50%", background: COLORS.teal + "20", display: "flex", alignItems: "center", justifyContent: "center", color: COLORS.teal, fontWeight: 700, fontSize: 14 }}>
+                    {a.patient[0]}
+                  </div>
+                  <div>
+                    <div style={{ color: COLORS.white, fontSize: 13, fontWeight: 600 }}>{a.patient}</div>
+                    <div style={{ color: COLORS.slate, fontSize: 12 }}>{a.doctor} · {a.time}</div>
+                  </div>
+                </div>
+                <Badge status={a.status} />
+              </div>
+            ))}
+          </div>
+        </div>
+{/* Live WebSocket Feed */}
+        <div style={{ background: COLORS.navyCard, border: `1px solid ${COLORS.teal}30`, borderRadius: 14, padding: 20 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
+            <PulseDot color={COLORS.teal} size={8} />
+            <span style={{ color: COLORS.teal, fontWeight: 600, fontSize: 13, textTransform: "uppercase", letterSpacing: "0.08em" }}>WebSocket Feed</span>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {wsEvents.map((e, idx) => (
+              <div key={e.id} style={{ padding: "10px 12px", background: COLORS.navyLight, borderRadius: 8, borderLeft: `3px solid ${e.type === "confirm" ? COLORS.green : e.type === "new" ? COLORS.teal : COLORS.amber}`, opacity: idx === 0 ? 1 : 0.6 + idx * 0.05, transition: "opacity 0.3s" }}>
+                <div style={{ color: COLORS.white, fontSize: 12, fontWeight: 500, marginBottom: 3 }}>{e.text}</div>
+                <div style={{ color: COLORS.slate, fontSize: 11 }}>{e.time}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginTop: 14, padding: "8px 12px", background: "#10B98110", borderRadius: 8, fontSize: 11, color: COLORS.green, fontFamily: "monospace" }}>
+            ws://medicarenexus/live · connected ✓
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AppointmentsView({ appointments, setAppointments }) {
+  const [showBook, setShowBook] = useState(false);
+  const [form, setForm] = useState({ patient: "", doctor: "", date: "", time: "", reason: "" });
+  const [booked, setBooked] = useState(null);
+
+  const handleBook = () => {
+    if (!form.patient || !form.doctor || !form.date || !form.time) return;
+    const newA = { id: Date.now(), ...form, status: "confirmed" };
+    setAppointments(prev => [newA, ...prev]);
+    setBooked(newA);
+    setForm({ patient: "", doctor: "", date: "", time: "", reason: "" });
+    setShowBook(false);
+    setTimeout(() => setBooked(null), 4000);
+  };
+return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+        <div>
+          <h2 style={{ color: COLORS.white, fontSize: 22, fontWeight: 700, margin: 0 }}>Appointments</h2>
+          <p style={{ color: COLORS.slate, fontSize: 13, margin: "4px 0 0" }}>Manage and track all patient appointments</p>
+        </div>
+        <button onClick={() => setShowBook(true)} style={{ background: COLORS.teal, color: COLORS.navy, border: "none", borderRadius: 10, padding: "10px 20px", fontWeight: 700, fontSize: 14, cursor: "pointer", display: "flex", alignItems: "center", gap: 8 }}>
+          <Icon name="plus" size={16} color={COLORS.navy} /> Book Appointment
+        </button>
+      </div>
+
+      {booked && (
+        <div style={{ background: "#10B98115", border: `1px solid ${COLORS.green}`, borderRadius: 12, padding: "14px 18px", marginBottom: 20, display: "flex", alignItems: "center", gap: 12 }}>
+          <PulseDot color={COLORS.green} />
+          <span style={{ color: COLORS.green, fontWeight: 600 }}>✓ Appointment confirmed for {booked.patient} — {booked.doctor} at {booked.time}</span>
+        </div>
+      )}
+
+      {showBook && (
+        <div style={{ background: COLORS.navyCard, border: `1px solid ${COLORS.teal}40`, borderRadius: 14, padding: 22, marginBottom: 22 }}>
+          <h3 style={{ color: COLORS.white, margin: "0 0 16px", fontSize: 16 }}>New Appointment</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+            {[
+              { key: "patient", label: "Patient Name", type: "text", placeholder: "Full name" },
+              { key: "reason", label: "Reason", type: "text", placeholder: "e.g. Fever, Checkup" },
+              { key: "date", label: "Date", type: "date", placeholder: "" },
+            ].map(f => (
+              <div key={f.key}>
+                <label style={{ color: COLORS.slateLight, fontSize: 12, fontWeight: 500, display: "block", marginBottom: 6 }}>{f.label}</label>
+                <input type={f.type} value={form[f.key]} onChange={e => setForm(p => ({ ...p, [f.key]: e.target.value }))}
+                  placeholder={f.placeholder}
+                  style={{ width: "100%", background: COLORS.navyLight, border: `1px solid ${COLORS.slate}40`, borderRadius: 8, padding: "9px 12px", color: COLORS.white, fontSize: 13, outline: "none", boxSizing: "border-box" }} />
+              </div>
+            ))}
+            <div>
+              <label style={{ color: COLORS.slateLight, fontSize: 12, fontWeight: 500, display: "block", marginBottom: 6 }}>Doctor</label>
+              <select value={form.doctor} onChange={e => setForm(p => ({ ...p, doctor: e.target.value, time: "" }))}
+                style={{ width: "100%", background: COLORS.navyLight, border: `1px solid ${COLORS.slate}40`, borderRadius: 8, padding: "9px 12px", color: COLORS.white, fontSize: 13, outline: "none" }}>
+                <option value="">Select Doctor</option>
+                {DOCTORS.filter(d => d.available).map(d => <option key={d.id} value={d.name}>{d.name} — {d.spec}</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={{ color: COLORS.slateLight, fontSize: 12, fontWeight: 500, display: "block", marginBottom: 6 }}>Time Slot</label>
+              <select value={form.time} onChange={e => setForm(p => ({ ...p, time: e.target.value }))}
+                style={{ width: "100%", background: COLORS.navyLight, border: `1px solid ${COLORS.slate}40`, borderRadius: 8, padding: "9px 12px", color: COLORS.white, fontSize: 13, outline: "none" }}>
+                <option value="">Select Slot</option>
+                {(DOCTORS.find(d => d.name === form.doctor)?.slots || []).map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+          </div>
+<div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+            <button onClick={handleBook} style={{ background: COLORS.teal, color: COLORS.navy, border: "none", borderRadius: 8, padding: "10px 22px", fontWeight: 700, cursor: "pointer", fontSize: 14 }}>Confirm Booking</button>
+            <button onClick={() => setShowBook(false)} style={{ background: "transparent", color: COLORS.slate, border: `1px solid ${COLORS.slate}40`, borderRadius: 8, padding: "10px 22px", cursor: "pointer", fontSize: 14 }}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {appointments.map(a => (
+          <div key={a.id} style={{ background: COLORS.navyCard, border: `1px solid ${COLORS.navyLight}`, borderRadius: 12, padding: "16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+              <div style={{ width: 44, height: 44, borderRadius: "50%", background: COLORS.teal + "20", display: "flex", alignItems: "center", justifyContent: "center", color: COLORS.teal, fontWeight: 700, fontSize: 16 }}>{a.patient[0]}</div>
+              <div>
+                <div style={{ color: COLORS.white, fontWeight: 600, fontSize: 14 }}>{a.patient}</div>
+                <div style={{ color: COLORS.slate, fontSize: 12, marginTop: 2 }}>{a.reason || "General Consultation"}</div>
+              </div>
+            </div>
+            <div style={{ textAlign: "center" }}>
+              <div style={{ color: COLORS.slateLight, fontSize: 12 }}>Doctor</div>
+              <div style={{ color: COLORS.white, fontSize: 13, fontWeight: 600 }}>{a.doctor}</div>
+            </div>
+            <div style={{ textAlign: "center" }}>
+              <div style={{ color: COLORS.slateLight, fontSize: 12 }}>Date & Time</div>
+              <div style={{ color: COLORS.white, fontSize: 13, fontWeight: 600 }}>{a.date} · {a.time}</div>
+            </div>
+            <Badge status={a.status} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+function DoctorsView() {
+  return (
+    <div>
+      <h2 style={{ color: COLORS.white, fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>Doctor Directory</h2>
+      <p style={{ color: COLORS.slate, fontSize: 13, margin: "0 0 24px" }}>Live availability · Slot management</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 16 }}>
+        {DOCTORS.map(d => (
+          <div key={d.id} style={{ background: COLORS.navyCard, border: `1px solid ${d.available ? COLORS.teal + "30" : COLORS.navyLight}`, borderRadius: 14, padding: 20 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ width: 48, height: 48, borderRadius: "50%", background: `linear-gradient(135deg, ${COLORS.teal}40, ${COLORS.teal}10)`, display: "flex", alignItems: "center", justifyContent: "center", color: COLORS.teal, fontWeight: 700, fontSize: 18, border: `2px solid ${COLORS.teal}40` }}>
+                  {d.name.split(" ").pop()[0]}
+                </div>
+                <div>
+                  <div style={{ color: COLORS.white, fontWeight: 700, fontSize: 14 }}>{d.name}</div>
+                  <div style={{ color: COLORS.slate, fontSize: 12 }}>{d.spec}</div>
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                <PulseDot color={d.available ? COLORS.green : COLORS.red} size={7} />
+                <span style={{ color: d.available ? COLORS.green : COLORS.red, fontSize: 11, fontWeight: 600 }}>{d.available ? "AVAILABLE" : "UNAVAILABLE"}</span>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 16, marginBottom: 14 }}>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ color: COLORS.teal, fontWeight: 700, fontSize: 18 }}>{d.rating}</div>
+                <div style={{ color: COLORS.slate, fontSize: 11 }}>Rating</div>
+              </div>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ color: COLORS.white, fontWeight: 700, fontSize: 18 }}>{d.patients.toLocaleString()}</div>
+                <div style={{ color: COLORS.slate, fontSize: 11 }}>Patients</div>
+              </div>
+              <div style={{ textAlign: "center" }}>
+                <div style={{ color: COLORS.white, fontWeight: 700, fontSize: 18 }}>{d.slots.length}</div>
+                <div style={{ color: COLORS.slate, fontSize: 11 }}>Open Slots</div>
+              </div>
+            </div>
+            {d.slots.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {d.slots.map(s => (
+                  <span key={s} style={{ background: COLORS.teal + "15", color: COLORS.teal, border: `1px solid ${COLORS.teal}30`, borderRadius: 6, padding: "3px 10px", fontSize: 12, fontWeight: 600 }}>{s}</span>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+function SymptomView() {
+  const [input, setInput] = useState("");
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [history, setHistory] = useState([]);
+
+  const analyze = () => {
+    if (!input.trim()) return;
+    setLoading(true);
+    setTimeout(() => {
+      const r = analyzeSymptoms(input);
+      setResult(r);
+      setHistory(prev => [{ input, result: r, id: Date.now() }, ...prev.slice(0, 4)]);
+      setLoading(false);
+    }, 1200);
+  };
+
+  const urgencyColor = { high: COLORS.red, moderate: COLORS.amber, low: COLORS.green };
+  const suggestionPills = ["Fever + Cough + Body pain", "Chest pain + Shortness of breath", "Headache + Nausea", "Rash + Itching", "Stomach pain + Vomiting"];
+
+  return (
+    <div>
+      <div style={{ maxWidth: 680 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
+          <div style={{ background: COLORS.teal + "20", borderRadius: 10, padding: 8 }}>
+            <Icon name="brain" color={COLORS.teal} size={22} />
+          </div>
+          <h2 style={{ color: COLORS.white, fontSize: 22, fontWeight: 700, margin: 0 }}>AI Symptom Checker</h2>
+        </div>
+        <p style={{ color: COLORS.slate, fontSize: 13, margin: "0 0 24px" }}>Logic-based symptom analysis. Enter symptoms separated by commas or +</p>
+
+        <div style={{ background: COLORS.navyCard, border: `1px solid ${COLORS.teal}30`, borderRadius: 16, padding: 22, marginBottom: 20 }}>
+          <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
+            <input
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && analyze()}
+              placeholder="e.g. Fever + Cough + Body pain"
+              style={{ flex: 1, background: COLORS.navyLight, border: `1px solid ${COLORS.slate}40`, borderRadius: 10, padding: "12px 16px", color: COLORS.white, fontSize: 14, outline: "none", fontFamily: "inherit" }}
+            />
+            <button onClick={analyze} disabled={loading} style={{ background: COLORS.teal, color: COLORS.navy, border: "none", borderRadius: 10, padding: "12px 22px", fontWeight: 700, cursor: loading ? "not-allowed" : "pointer", fontSize: 14, opacity: loading ? 0.7 : 1, minWidth: 100 }}>
+              {loading ? "Analyzing…" : "Analyze"}
+            </button>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {suggestionPills.map(s => (
+              <button key={s} onClick={() => setInput(s)} style={{ background: COLORS.navyLight, border: `1px solid ${COLORS.slate}30`, borderRadius: 20, padding: "5px 12px", color: COLORS.slateLight, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+{result && !loading && (
+          <div style={{ background: COLORS.navyCard, border: `1px solid ${urgencyColor[result.urgency]}50`, borderRadius: 16, padding: 22, marginBottom: 20 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+              <div>
+                <div style={{ color: COLORS.slateLight, fontSize: 12, fontWeight: 500, marginBottom: 4 }}>POSSIBLE CONDITION</div>
+                <div style={{ color: COLORS.white, fontSize: 22, fontWeight: 700 }}>{result.condition}</div>
+              </div>
+              <span style={{ background: urgencyColor[result.urgency] + "20", color: urgencyColor[result.urgency], border: `1px solid ${urgencyColor[result.urgency]}50`, borderRadius: 20, padding: "5px 14px", fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}>
+                {result.urgency} urgency
+              </span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
+              <div style={{ background: COLORS.navyLight, borderRadius: 10, padding: "12px 16px" }}>
+                <div style={{ color: COLORS.slate, fontSize: 11, fontWeight: 500, marginBottom: 4 }}>SUGGESTED DOCTOR</div>
+                <div style={{ color: COLORS.teal, fontWeight: 700, fontSize: 15 }}>{result.doctor}</div>
+              </div>
+              <div style={{ background: COLORS.navyLight, borderRadius: 10, padding: "12px 16px" }}>
+                <div style={{ color: COLORS.slate, fontSize: 11, fontWeight: 500, marginBottom: 4 }}>MATCHED SYMPTOMS</div>
+                <div style={{ color: COLORS.white, fontSize: 13 }}>{result.symptoms.join(", ")}</div>
+              </div>
+            </div>
+            <div style={{ background: COLORS.amber + "10", border: `1px solid ${COLORS.amber}30`, borderRadius: 10, padding: "12px 16px" }}>
+              <div style={{ color: COLORS.amber, fontSize: 12, fontWeight: 600, marginBottom: 3 }}>⚕ MEDICAL ADVICE</div>
+              <div style={{ color: COLORS.whiteDim, fontSize: 13 }}>{result.advice}</div>
+            </div>
+            <div style={{ color: COLORS.slate, fontSize: 11, marginTop: 12 }}>⚠ This is a preliminary assessment only. Always consult a qualified medical professional.</div>
+          </div>
+        )}
+{result === null && !loading && input && (
+          <div style={{ background: COLORS.navyCard, border: `1px solid ${COLORS.red}40`, borderRadius: 14, padding: 20, color: COLORS.slateLight, fontSize: 14 }}>
+            No matching condition found. Please try different symptom keywords or consult a doctor directly.
+          </div>
+        )}
+
+        {history.length > 0 && (
+          <div>
+            <div style={{ color: COLORS.slate, fontSize: 12, fontWeight: 600, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.06em" }}>Recent Checks</div>
+            {history.map(h => (
+              <div key={h.id} style={{ background: COLORS.navyCard, border: `1px solid ${COLORS.navyLight}`, borderRadius: 10, padding: "10px 14px", marginBottom: 8, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ color: COLORS.slateLight, fontSize: 13 }}>{h.input}</span>
+                <span style={{ color: h.result ? COLORS.teal : COLORS.slate, fontSize: 12, fontWeight: 600 }}>{h.result ? h.result.condition : "No match"}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AnalyticsView() {
+  const weekData = [
+    { day: "Mon", patients: 42, appts: 38 },
+    { day: "Tue", patients: 56, appts: 51 },
+    { day: "Wed", patients: 49, appts: 44 },
+    { day: "Thu", patients: 63, appts: 58 },
+    { day: "Fri", patients: 71, appts: 65 },
+    { day: "Sat", patients: 38, appts: 35 },
+    { day: "Sun", patients: 22, appts: 19 },
+  ];
+  const maxVal = 80;
+  const specData = [
+    { name: "General Physician", pct: 38, color: COLORS.teal },
+    { name: "Cardiologist", pct: 22, color: COLORS.amber },
+    { name: "Neurologist", pct: 15, color: "#818CF8" },
+    { name: "Dermatologist", pct: 14, color: "#F472B6" },
+    { name: "Others", pct: 11, color: COLORS.slate },
+  ];
+return (
+    <div>
+      <h2 style={{ color: COLORS.white, fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>Analytics Dashboard</h2>
+      <p style={{ color: COLORS.slate, fontSize: 13, margin: "0 0 24px" }}>Weekly overview · Specialty breakdown · System metrics</p>
+
+      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 20, marginBottom: 20 }}>
+        {/* Bar chart */}
+        <div style={{ background: COLORS.navyCard, border: `1px solid ${COLORS.navyLight}`, borderRadius: 14, padding: "22px 24px" }}>
+          <div style={{ color: COLORS.white, fontWeight: 600, fontSize: 15, marginBottom: 20 }}>Weekly Patient Volume</div>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 12, height: 160 }}>
+            {weekData.map(d => (
+              <div key={d.day} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+                <span style={{ color: COLORS.slate, fontSize: 10 }}>{d.patients}</span>
+                <div style={{ width: "100%", display: "flex", gap: 3, alignItems: "flex-end", height: 120 }}>
+                  <div style={{ flex: 1, background: COLORS.teal, borderRadius: "4px 4px 0 0", height: `${(d.patients / maxVal) * 100}%`, opacity: 0.85 }} />
+                  <div style={{ flex: 1, background: COLORS.amber, borderRadius: "4px 4px 0 0", height: `${(d.appts / maxVal) * 100}%`, opacity: 0.7 }} />
+                </div>
+                <span style={{ color: COLORS.slate, fontSize: 11 }}>{d.day}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 20, marginTop: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}><div style={{ width: 12, height: 12, borderRadius: 3, background: COLORS.teal }} /><span style={{ color: COLORS.slate, fontSize: 12 }}>Patients</span></div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}><div style={{ width: 12, height: 12, borderRadius: 3, background: COLORS.amber }} /><span style={{ color: COLORS.slate, fontSize: 12 }}>Appointments</span></div>
+          </div>
+        </div>
+
+        {/* Specialty distribution */}
+        <div style={{ background: COLORS.navyCard, border: `1px solid ${COLORS.navyLight}`, borderRadius: 14, padding: 22 }}>
+          <div style={{ color: COLORS.white, fontWeight: 600, fontSize: 15, marginBottom: 20 }}>By Specialty</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {specData.map(s => (
+              <div key={s.name}>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
+                  <span style={{ color: COLORS.slateLight, fontSize: 12 }}>{s.name}</span>
+                  <span style={{ color: s.color, fontSize: 12, fontWeight: 700 }}>{s.pct}%</span>
+                </div>
+                <div style={{ background: COLORS.navyLight, borderRadius: 4, height: 6 }}>
+                  <div style={{ background: s.color, borderRadius: 4, height: 6, width: `${s.pct}%`, transition: "width 1s ease" }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* System metrics */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14 }}>
+        {[
+          { label: "API Uptime", value: "99.97%", color: COLORS.green, icon: "activity" },
+          { label: "Cache Hit Rate", value: "94.2%", color: COLORS.teal, icon: "zap" },
+          { label: "Avg Response", value: "48ms", color: COLORS.amber, icon: "clock" },
+          { label: "Active Sessions", value: "312", color: "#818CF8", icon: "shield" },
+        ].map(m => (
+          <div key={m.label} style={{ background: COLORS.navyCard, border: `1px solid ${COLORS.navyLight}`, borderRadius: 12, padding: "18px 20px", display: "flex", alignItems: "center", gap: 14 }}>
+            <div style={{ background: m.color + "20", borderRadius: 8, padding: 8 }}>
+              <Icon name={m.icon} color={m.color} size={18} />
+            </div>
+            <div>
+              <div style={{ color: m.color, fontSize: 20, fontWeight: 700 }}>{m.value}</div>
+              <div style={{ color: COLORS.slate, fontSize: 11 }}>{m.label}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+// === MAIN APP ===
+export default function App() {
+  const [view, setView] = useState("overview");
+  const [role, setRole] = useState("admin");
+  const [appointments, setAppointments] = useState(initAppointments);
+
+  const navItems = [
+    { id: "overview", label: "Overview", icon: "home" },
+    { id: "appointments", label: "Appointments", icon: "calendar" },
+    { id: "doctors", label: "Doctors", icon: "stethoscope" },
+    { id: "symptom", label: "Symptom AI", icon: "brain" },
+    { id: "analytics", label: "Analytics", icon: "chart" },
+  ];
+
+  const roles = ["admin", "doctor", "patient"];
+
+  return (
+    <div style={{ minHeight: "100vh", background: COLORS.navy, fontFamily: "'Inter', -apple-system, sans-serif", display: "flex" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        @keyframes pulse-ring {
+          0% { transform: scale(1); opacity: 0.4; }
+          70% { transform: scale(2.2); opacity: 0; }
+          100% { transform: scale(2.2); opacity: 0; }
+        }
+        * { box-sizing: border-box; }
+        input::placeholder { color: #475569; }
+        select option { background: #0F2040; color: #F8FAFB; }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #1e3a5f; border-radius: 4px; }
+      `}</style>
+
+      {/* SIDEBAR */}
+      <div style={{ width: 220, minHeight: "100vh", background: COLORS.navyLight, borderRight: `1px solid #1e3a5f`, display: "flex", flexDirection: "column", padding: "24px 0", flexShrink: 0 }}>
+        {/* Logo */}
+        <div style={{ padding: "0 20px 24px", borderBottom: `1px solid #1e3a5f` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 10, background: `linear-gradient(135deg, ${COLORS.teal}, ${COLORS.tealDim})`, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <Icon name="shield" color="#fff" size={18} />
+            </div>
+            <div>
+              <div style={{ color: COLORS.white, fontWeight: 700, fontSize: 14, letterSpacing: "-0.01em" }}>MediCare</div>
+              <div style={{ color: COLORS.teal, fontSize: 10, fontWeight: 600, letterSpacing: "0.1em" }}>NEXUS</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Role switcher */}
+        <div style={{ padding: "16px 16px 8px" }}>
+          <div style={{ color: COLORS.slate, fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", marginBottom: 8, paddingLeft: 4 }}>LOGGED IN AS</div>
+          <div style={{ display: "flex", background: COLORS.navy, borderRadius: 8, padding: 3 }}>
+            {roles.map(r => (
+              <button key={r} onClick={() => setRole(r)} style={{ flex: 1, background: role === r ? COLORS.teal : "transparent", color: role === r ? COLORS.navy : COLORS.slate, border: "none", borderRadius: 6, padding: "5px 2px", cursor: "pointer", fontSize: 11, fontWeight: 700, textTransform: "capitalize", transition: "all 0.2s" }}>
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+{/* Nav */}
+        <nav style={{ padding: "8px 12px", flex: 1 }}>
+          {navItems.map(item => (
+            <button key={item.id} onClick={() => setView(item.id)}
+              style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 10, border: "none", background: view === item.id ? `${COLORS.teal}15` : "transparent", color: view === item.id ? COLORS.teal : COLORS.slate, cursor: "pointer", fontSize: 14, fontWeight: view === item.id ? 600 : 400, marginBottom: 2, textAlign: "left", transition: "all 0.15s", borderLeft: view === item.id ? `3px solid ${COLORS.teal}` : "3px solid transparent" }}>
+              <Icon name={item.icon} size={16} color={view === item.id ? COLORS.teal : COLORS.slate} />
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        {/* Tech stack */}
+        <div style={{ padding: "16px", borderTop: `1px solid #1e3a5f`, margin: "0 12px" }}>
+          <div style={{ color: COLORS.slate, fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", marginBottom: 8 }}>TECH STACK</div>
+          {[["Go", COLORS.teal], ["NestJS", COLORS.amber], ["React", "#60A5FA"], ["PostgreSQL", "#818CF8"], ["Redis", COLORS.red], ["WebSocket", COLORS.green]].map(([t, c]) => (
+            <span key={t} style={{ display: "inline-block", background: c + "20", color: c, borderRadius: 4, padding: "2px 7px", fontSize: 10, fontWeight: 600, margin: "2px 2px 2px 0" }}>{t}</span>
+          ))}
+        </div>
+      </div>
+
+      {/* MAIN */}
+      <div style={{ flex: 1, padding: "32px 36px", overflowY: "auto", maxHeight: "100vh" }}>
+        {view === "overview" && <OverviewView appointments={appointments} setView={setView} />}
+        {view === "appointments" && <AppointmentsView appointments={appointments} setAppointments={setAppointments} />}
+        {view === "doctors" && <DoctorsView />}
+        {view === "symptom" && <SymptomView />}
+        {view === "analytics" && <AnalyticsView />}
+      </div>
+    </div>
+  );
+}
